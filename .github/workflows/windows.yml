@@ -1,0 +1,84 @@
+name: Windows x64
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Blood 0.0.26
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'blood.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'blood'
+          Invoke-WebRequest 'https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-windows-x86_64.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne '99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb') {
+            throw 'Blood archive digest mismatch.'
+          }
+          Expand-Archive $zip $root
+          $compiler = Get-ChildItem $root -Recurse -Filter blood.exe | Select-Object -First 1
+          if (!$compiler) { throw 'Blood compiler unavailable.' }
+          $compiler.DirectoryName | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Build and test
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          $env:PATH = "$env:ProgramFiles\LLVM\bin;$env:PATH"
+          $env:BLOOD_CPU = 'x86-64'
+          Get-Command clang.exe, lld-link.exe, mt.exe, blood.exe
+          blood --version
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cnotmatch '^v\d+\.\d+\.\d+$') { throw 'Expected vMAJOR.MINOR.PATCH.' }
+            ./scripts/build.ps1 -Version $env:GITHUB_REF_NAME.Substring(1) -Repository $env:GITHUB_REPOSITORY
+          } else {
+            ./scripts/build.ps1
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BloodNS-windows-x64
+          path: dist/BloodNS.exe
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: BloodNS-windows-x64
+          path: dist
+      - name: Sign the stable update manifest
+        shell: pwsh
+        env:
+          BLOODNS_SIGNING_KEY: ${{ secrets.BLOODNS_SIGNING_KEY }}
+        run: ./scripts/sign.ps1 -Version $env:GITHUB_REF_NAME.Substring(1)
+      - name: Publish the executable and signed manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --latest \
+            dist/BloodNS.exe dist/manifest.txt dist/manifest.sig

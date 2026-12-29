@@ -1,0 +1,132 @@
+namespace bloodns
+
+fn adapter_picker(s: State, mut v: ui.View<Msg>) {
+    let options: Vec<str> = ["Default interface", "All active adapters"]
+    let selected: Option<u64> = .None
+    if s.selection.is_empty() { selected = .Some(0) }
+    if s.selection == "*" { selected = .Some(1) }
+    for i in 0..s.adapters.len() {
+        options.push(s.adapters[i].name.clone())
+        if s.selection == s.adapters[i].id { selected = .Some(i + 2) }
+    }
+    ui.kit.select(mut v, "adapter", "Select an adapter", options, selected, s.adapters_open, .Dark,
+        .ToggleAdapters, { i => Msg.Adapter(i) })
+}
+
+fn current_dns(s: State, targets: Vec<u64>) -> str {
+    if targets.is_empty() { return "Select an active adapter to continue." }
+    if s.selection == "*" { return "${targets.len()} active adapters" }
+    let a = s.adapters[targets[0]]
+    "${a.name}  ·  ${a.servers}"
+}
+
+fn dashboard(s: State, mut v: ui.View<Msg>) {
+    let targets = dns.targets(s.adapters, s.selection)
+    let has_preset = s.selected < s.presets.len()
+    let can_restore = !targets.is_empty()
+    for i in targets {
+        if !s.adapters[i].saved { can_restore = false }
+    }
+    let muted = v.style(ui.Style { color: .Some(ui.Theme.dark().muted) })
+    v.row("network", ui.Box { gap: 8.0 }) { mut v =>
+        adapter_picker(s, mut v)
+        v.button("refresh", "Refresh", .Refresh)
+    }
+    v.text("current", current_dns(s, targets), muted)
+    v.label("DNS preset")
+    if has_preset {
+        let names: Vec<str> = []
+        for p in s.presets { names.push(p.name.clone()) }
+        ui.kit.select(mut v, "preset", "Select a preset", names, .Some(s.selected), s.presets_open, .Dark,
+            .TogglePresets, { i => Msg.Preset(i) })
+        let preset = s.presets[s.selected]
+        let preview = preset.primary.clone()
+        if !preset.secondary.is_empty() { preview.push("   ·   ${preset.secondary}") }
+        v.text("addresses", preview, muted)
+    } else {
+        v.text("empty", "No saved presets", muted)
+    }
+    v.row("manage", ui.Box { gap: 8.0 }) { mut v =>
+        ui.kit.button(mut v, "add", "Add", ui.kit.ButtonStyle { disabled: !s.can_save }, .Dark, .Add)
+        if has_preset {
+            v.button("edit", "Edit", .Edit)
+            v.button("delete", "Delete", .Delete)
+        }
+    }
+    v.space()
+    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+        ui.kit.button(mut v, "apply", "Apply", ui.kit.ButtonStyle {
+            kind: .Primary, disabled: !has_preset || targets.is_empty()
+        }, .Dark, .Change(.Apply))
+        ui.kit.button(mut v, "automatic", "Automatic (DHCP)", ui.kit.ButtonStyle {
+            disabled: targets.is_empty()
+        }, .Dark, .Change(.Automatic))
+        ui.kit.button(mut v, "restore", "Restore previous", ui.kit.ButtonStyle {
+            disabled: !can_restore
+        }, .Dark, .Change(.Restore))
+    }
+    v.button("flush", "Flush DNS cache", .Flush)
+}
+
+fn editor(s: State, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { bg: .Some(ui.Theme.dark().surface), radius: 6.0, pad: ui.Insets.xy(10.0, 5.0) })
+    let spec = ui.FieldSpec { style: style }
+    v.label("Name")
+    v.field("name", "Name", s.draft.name, spec, { move value => Msg.Name(move value) })
+    v.label("Primary IPv4")
+    v.field("primary", "Primary IPv4", s.draft.primary, spec, { move value => Msg.Primary(move value) })
+    v.label("Secondary IPv4 (optional)")
+    v.field("secondary", "Secondary IPv4", s.draft.secondary, spec, { move value => Msg.Secondary(move value) })
+    v.space()
+    v.row("controls", ui.Box { gap: 8.0 }) { mut v =>
+        ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { kind: .Primary }, .Dark, .Save)
+        v.button("cancel", "Cancel", .Cancel)
+    }
+}
+
+fn confirm(s: State, mut v: ui.View<Msg>) {
+    let deleting = s.panel == .Delete
+    if deleting {
+        v.label("Delete ${s.presets[s.selected].name}?")
+    } else {
+        let action = match s.pending {
+            .Apply => "Apply ${s.presets[s.selected].name}"
+            .Automatic => "Use automatic DNS"
+            .Restore => "Restore previous DNS"
+        }
+        v.label("$action on all ${s.adapters.len()} active adapters?")
+        for a in s.adapters { v.label(a.name) }
+    }
+    v.row("controls", ui.Box { gap: 8.0 }) { mut v =>
+        if deleting {
+            ui.kit.button(mut v, "remove", "Delete", ui.kit.ButtonStyle { kind: .Danger }, .Dark, .Remove)
+        } else {
+            ui.kit.button(mut v, "confirm", "Confirm", ui.kit.ButtonStyle { kind: .Primary }, .Dark, .Confirm)
+        }
+        v.button("cancel", "Cancel", .Cancel)
+    }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let theme = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(theme.bg), pad: ui.Insets.all(20.0) })
+    let heading = v.style(ui.Style { font: ui.Font.sized(18.0, 0), color: .Some(theme.text) })
+    v.col("root", ui.Box { h: .Fill, gap: 10.0, style: root }) { mut v =>
+        let title = match s.panel {
+            .Main => "IPv4 DNS"
+            .Add => "Add preset"
+            .Edit => "Edit preset"
+            .Delete => "Delete preset"
+            .ConfirmAll => "All active adapters"
+        }
+        v.text("title", title, heading)
+        match s.panel {
+            .Main => dashboard(s, mut v)
+            .Add => editor(s, mut v)
+            .Edit => editor(s, mut v)
+            .Delete => confirm(s, mut v)
+            .ConfirmAll => confirm(s, mut v)
+        }
+        v.text("status", s.status, ui.StyleId.none())
+    }
+}

@@ -1,0 +1,100 @@
+namespace dns
+
+pub struct Preset {
+    name: str
+    primary: str
+    secondary: str
+}
+
+pub fn defaults() -> Vec<Preset> {
+    [
+        Preset { name: "Cloudflare", primary: "1.1.1.1", secondary: "1.0.0.1" },
+        Preset { name: "Google Public DNS", primary: "8.8.8.8", secondary: "8.8.4.4" },
+        Preset { name: "Quad9", primary: "9.9.9.9", secondary: "149.112.112.112" },
+        Preset { name: "OpenDNS", primary: "208.67.222.222", secondary: "208.67.220.220" }
+    ]
+}
+
+pub fn ipv4(value: str) -> bool {
+    let parts = value.split(".")
+    if parts.len() != 4 { return false }
+    for part in parts {
+        if part.is_empty() || part.len() > 3 { return false }
+        if part.len() > 1 && part.starts_with("0") { return false }
+        for i in 0..part.len() {
+            if part.byte(i) < '0' || part.byte(i) > '9' { return false }
+        }
+        if (std.num.parse_u64(part) ?? 256) > 255 { return false }
+    }
+    let first = std.num.parse_u64(parts[0]) ?? 0
+    first > 0 && first < 224 && first != 127
+}
+
+pub fn problem(presets: Vec<Preset>, draft: Preset, editing: u64) -> str {
+    if draft.name.trim().is_empty() || draft.name.len() > 48 { return "Enter a name up to 48 bytes." }
+    for i in 0..draft.name.len() {
+        if draft.name.byte(i) < 32 { return "Use a single-line name." }
+    }
+    if !ipv4(draft.primary) { return "Enter a valid primary IPv4 address." }
+    if !draft.secondary.is_empty() && !ipv4(draft.secondary) { return "Check the secondary IPv4 address." }
+    if draft.primary == draft.secondary { return "Use two different addresses." }
+    for i in 0..presets.len() {
+        if i != editing && presets[i].name == draft.name { return "That name is already in use." }
+    }
+    ""
+}
+
+pub fn encode(presets: Vec<Preset>) -> str {
+    let data = "BloodNS 1\n"
+    for p in presets {
+        data.push("${p.name}\t${p.primary}\t${p.secondary}\n")
+    }
+    data
+}
+
+pub fn decode(data: str) -> Option<Vec<Preset>> {
+    let lines = data.lines()
+    if lines.is_empty() || lines[0] != "BloodNS 1" { return .None }
+    let presets: Vec<Preset> = []
+    for i in 1..lines.len() {
+        let fields = lines[i].split("\t")
+        if fields.len() != 3 { return .None }
+        let p = Preset { name: fields[0].clone(), primary: fields[1].clone(), secondary: fields[2].clone() }
+        if !problem(presets, p, presets.len()).is_empty() { return .None }
+        presets.push(move p)
+    }
+    .Some(move presets)
+}
+
+pub struct Adapter {
+    id: str
+    name: str
+    servers: str
+    preferred: bool
+    saved: bool
+}
+
+pub fn adapters(data: str) -> Vec<Adapter> {
+    let result: Vec<Adapter> = []
+    for line in data.lines() {
+        let fields = line.split("\t")
+        if fields.len() != 5 { return [] }
+        result.push(Adapter {
+            id: fields[0].clone(), name: fields[1].clone(), servers: fields[2].clone(),
+            preferred: fields[3] == "1", saved: fields[4] == "1"
+        })
+    }
+    result
+}
+
+// An empty selection tracks the default route. A tie requires an explicit choice.
+pub fn targets(items: Vec<Adapter>, selection: str) -> Vec<u64> {
+    let result: Vec<u64> = []
+    for i in 0..items.len() {
+        if selection == "*" || selection == items[i].id || (selection.is_empty() && items[i].preferred) {
+            result.push(i)
+        }
+    }
+    if selection != "*" && result.len() != 1 { return [] }
+    result
+}

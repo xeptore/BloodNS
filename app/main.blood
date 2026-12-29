@@ -1,0 +1,206 @@
+namespace bloodns
+
+extern service Windows {
+    fn startup() -> i32 = "bloodns_startup"
+    fn read_presets(mut data: [u8]) -> i32 = "bloodns_read_presets"
+    fn save_presets(data: [u8]) -> i32 = "bloodns_save_presets"
+    fn adapters(mut data: [u8]) -> i32 = "bloodns_adapters"
+    fn change(id: [u8], servers: [u8], restore: bool) -> u32 = "bloodns_change"
+    fn flush() -> bool = "bloodns_flush"
+}
+
+@derive(Copy, Eq)
+enum Panel { Main, Add, Edit, Delete, ConfirmAll }
+
+@derive(Copy, Eq)
+enum Action { Apply, Automatic, Restore }
+
+enum Msg {
+    ToggleAdapters, TogglePresets, Adapter(u64), Preset(u64), Refresh,
+    Add, Edit, Delete, Cancel, Save, Remove,
+    Name(str), Primary(str), Secondary(str),
+    Change(Action), Confirm, Flush
+}
+
+struct State {
+    adapters: Vec<dns.Adapter> = []
+    selection: str = ""
+    presets: Vec<dns.Preset> = []
+    selected: u64 = 0
+    can_save: bool = false
+    panel: Panel = .Main
+    draft: dns.Preset = dns.Preset { name: "", primary: "", secondary: "" }
+    pending: Action = .Apply
+    adapters_open: bool = false
+    presets_open: bool = false
+    status: str = ""
+}
+
+fn load_presets(mut s: State) needs { Windows } {
+    let data = Vec.filled<u8>(65536, 0)
+    let size = Windows.read_presets(mut data)
+    if size == -1 {
+        s.presets = dns.defaults()
+        s.can_save = Windows.save_presets(std.bytes.of_str(dns.encode(s.presets))) == 0
+    } else if size > 0 {
+        let text = std.text.from_utf8_slice(data[0..size.to_u64()]) ?? ""
+        if dns.decode(text) is .Some(items) {
+            s.presets = move items
+            s.can_save = true
+        }
+    }
+    if !s.can_save { s.status = "Cannot load or save presets." }
+}
+
+fn refresh(mut s: State) needs { Windows } {
+    let data = Vec.filled<u8>(65536, 0)
+    let size = Windows.adapters(mut data)
+    s.adapters = []
+    if size > 0 {
+        let text = std.text.from_utf8_slice(data[0..size.to_u64()]) ?? ""
+        s.adapters = dns.adapters(text)
+    }
+    if size < 0 { s.status = "Could not read Windows network settings." }
+    else if s.adapters.is_empty() { s.status = "No active IPv4 adapters found." }
+}
+
+fn save(mut s: State, remove: bool) needs { Windows } {
+    let items = s.presets.clone()
+    let index = if s.panel == .Add { items.len() } else { s.selected }
+    if remove {
+        items.remove(index) ?? return
+    } else {
+        s.draft.name = s.draft.name.trim()
+        s.draft.primary = s.draft.primary.trim()
+        s.draft.secondary = s.draft.secondary.trim()
+        s.status = dns.problem(items, s.draft, index)
+        if !s.status.is_empty() { return }
+        if s.panel == .Add {
+            items.push(s.draft.clone())
+        } else {
+            items.replace(index, s.draft.clone()) ?? return
+        }
+    }
+    if Windows.save_presets(std.bytes.of_str(dns.encode(items))) != 0 {
+        s.status = "Could not save presets."
+        return
+    }
+    s.selected = if index < items.len() { index } else { 0 }
+    s.presets = move items
+    s.panel = .Main
+    s.status = if remove { "Preset deleted." } else { "Preset saved." }
+}
+
+fn change(mut s: State, action: Action) needs { Windows } {
+    let before = dns.targets(s.adapters, s.selection)
+    let ids: Vec<str> = []
+    for i in before { ids.push(s.adapters[i].id.clone()) }
+    refresh(mut s)
+    let targets = dns.targets(s.adapters, s.selection)
+    if targets.is_empty() {
+        s.status = "Select an active adapter."
+        return
+    }
+    if ids.len() != targets.len() {
+        s.status = "Network changed. Check the adapter and try again."
+        return
+    }
+    for i in 0..targets.len() {
+        let adapter = s.adapters[targets[i]]
+        if adapter.id != ids[i] {
+            s.status = "Network changed. Check the adapter and try again."
+            return
+        }
+        if action == .Restore && !adapter.saved {
+            s.status = "No previous settings for ${adapter.name}."
+            return
+        }
+    }
+    let servers = ""
+    if action == .Apply {
+        let preset = s.presets[s.selected]
+        servers = preset.primary.clone()
+        if !preset.secondary.is_empty() { servers.push(",${preset.secondary}") }
+    }
+    let changed: u64 = 0
+    let error: u32 = 0
+    for i in targets {
+        error = Windows.change(std.bytes.of_str(s.adapters[i].id), std.bytes.of_str(servers), action == .Restore)
+        if error != 0 { break }
+        changed += 1
+    }
+    let flushed = changed == 0 || Windows.flush()
+    s.status = if error != 0 {
+        "Changed $changed of ${targets.len()} · Windows error $error"
+    } else if !flushed {
+        "DNS changed. Cache flush failed."
+    } else {
+        "DNS updated and cache flushed."
+    }
+    if error != 0 && !flushed { s.status.push(" · Flush failed") }
+    refresh(mut s)
+}
+
+fn handle(mut s: State, move msg: Msg) needs { Windows } {
+    let was_adapters = s.adapters_open
+    let was_presets = s.presets_open
+    s.adapters_open = false
+    s.presets_open = false
+    s.status = ""
+    match move msg {
+        .ToggleAdapters => {
+            refresh(mut s)
+            s.adapters_open = !was_adapters
+        }
+        .TogglePresets => s.presets_open = !was_presets
+        .Adapter(i) => {
+            s.selection = if i == 0 { "" } else if i == 1 { "*" } else { s.adapters[i - 2].id.clone() }
+        }
+        .Preset(i) => s.selected = i
+        .Refresh => refresh(mut s)
+        .Add => {
+            s.draft = dns.Preset { name: "", primary: "", secondary: "" }
+            s.panel = .Add
+        }
+        .Edit => {
+            s.draft = s.presets[s.selected].clone()
+            s.panel = .Edit
+        }
+        .Delete => s.panel = .Delete
+        .Cancel => s.panel = .Main
+        .Name(value) => s.draft.name = move value
+        .Primary(value) => s.draft.primary = move value
+        .Secondary(value) => s.draft.secondary = move value
+        .Save => save(mut s, false)
+        .Remove => save(mut s, true)
+        .Flush => s.status = if Windows.flush() { "DNS cache flushed." } else { "Cache flush failed." }
+        .Change(action) => {
+            if s.selection == "*" {
+                s.pending = action
+                s.panel = .ConfirmAll
+            } else {
+                change(mut s, action)
+            }
+        }
+        .Confirm => {
+            s.panel = .Main
+            change(mut s, s.pending)
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { Windows } {
+        provide { ui.WindowHost } {
+            let startup = Windows.startup()
+            if startup != 0 { return if startup == 1 { 0 } else { 1 } }
+            let state = State {}
+            load_presets(mut state)
+            refresh(mut state)
+            ui.run("BloodNS", 510.0, 416.0, move state, draw) { mut s, move msg, move cmds =>
+                handle(mut s, move msg)
+                move cmds
+            }
+        }
+    }
+}

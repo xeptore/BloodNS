@@ -24,17 +24,17 @@ The script resolves the official UI dependency, runs checks and tests, builds `d
 ## First stable release
 
 1. Connect the project to a public GitHub repository. Create a GitHub Actions environment named `release`, restrict deployments to trusted version tags, and protect those tags.
-2. Generate the signing key once in PowerShell 7.4 or later. Store the private file outside the repository and keep a secure backup.
+2. Generate the ECDSA `brainpoolP512r1` signing key once from the repository root on macOS or Linux using Bash and Node.js 22 or later. Store the private file outside the repository and keep a secure backup.
 
-   ```powershell
-   ./scripts/new-key.ps1 -PrivateKeyPath "$HOME/bloodns-signing-key"
-   Get-Content "$HOME/bloodns-signing-key" -Raw | gh secret set BLOODNS_SIGNING_KEY --env release
+   ```bash
+   bash scripts/new-key.sh "$HOME/bloodns-signing-key"
+   gh secret set BLOODNS_SIGNING_KEY --env release < "$HOME/bloodns-signing-key"
    ```
 
    Alternatively, paste the file contents into the `BLOODNS_SIGNING_KEY` environment secret in GitHub. Commit **only** `release-key.txt`, the public key. Existing installations trust this key, so replacing it requires distributing a new executable manually.
 
 3. Push a stable tag such as `v0.1.0` on a trusted commit. The workflow builds, signs and publishes `BloodNS.exe`, `manifest.txt` and `manifest.sig` to GitHub Releases. The repository name comes from the workflow.
-4. Download the executable from the release page. Keep it in a trusted local directory where the elevated app can replace it. On launch, the app checks the latest stable release. It verifies the ECDSA P-256 signature and SHA-256 digest, installs only a newer version and restarts silently. It keeps the old executable as `BloodNS.exe.previous`. If the check fails, the installed app opens normally. The update signature is separate from Windows Authenticode signing.
+4. Download the executable from the release page. Keep it in a trusted local directory where the elevated app can replace it. On launch, the app checks the latest stable release. It verifies the manifest's ECDSA `brainpoolP512r1` signature with SHA-512 and checks the executable's SHA-256 digest. It installs only a newer version and restarts silently. It keeps the old executable as `BloodNS.exe.previous`. If the check fails, the installed app opens normally. The update signature is separate from Windows Authenticode signing.
 
 ## Windows verification
 

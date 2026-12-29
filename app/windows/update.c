@@ -12,6 +12,7 @@
 
 #ifdef BLOODNS_RELEASE
 #define MAX_EXE (64 * 1024 * 1024)
+#define SIGNATURE_SIZE 128
 #define DOWNLOAD L"/" BLOODNS_REPO L"/releases/latest/download/"
 
 static DWORD download(HINTERNET server, const wchar_t *path, BYTE *data, DWORD capacity) {
@@ -43,25 +44,27 @@ done:
     return used;
 }
 
-static BOOL digest(BYTE *bytes, DWORD size, BYTE result[32]) {
+static BOOL digest(LPCWSTR algorithm, BYTE *bytes, DWORD size, BYTE *result, DWORD result_size) {
     BCRYPT_ALG_HANDLE sha;
-    if (BCryptOpenAlgorithmProvider(&sha, BCRYPT_SHA256_ALGORITHM, NULL, 0) < 0) return FALSE;
-    NTSTATUS status = BCryptHash(sha, NULL, 0, bytes, size, result, 32);
+    if (BCryptOpenAlgorithmProvider(&sha, algorithm, NULL, 0) < 0) return FALSE;
+    NTSTATUS status = BCryptHash(sha, NULL, 0, bytes, size, result, result_size);
     BCryptCloseAlgorithmProvider(sha, 0);
     return status >= 0;
 }
 
-static BOOL verified(BYTE *manifest, DWORD length, BYTE signature[64]) {
-    BYTE hash[32];
-    if (!digest(manifest, length, hash)) return FALSE;
+static BOOL verified(BYTE *manifest, DWORD length, BYTE signature[SIGNATURE_SIZE]) {
+    BYTE hash[64];
+    if (!digest(BCRYPT_SHA512_ALGORITHM, manifest, length, hash, sizeof hash)) return FALSE;
     BCRYPT_ALG_HANDLE algorithm;
-    if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_ECDSA_P256_ALGORITHM, NULL, 0) < 0)
+    if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_ECDSA_ALGORITHM, NULL, 0) < 0)
         return FALSE;
+    wchar_t curve[] = L"brainpoolP512r1";
     BCRYPT_KEY_HANDLE key;
     BOOL valid = FALSE;
-    if (BCryptImportKeyPair(algorithm, NULL, BCRYPT_ECCPUBLIC_BLOB, &key, release_key,
+    if (BCryptSetProperty(algorithm, BCRYPT_ECC_CURVE_NAME, (BYTE *)curve, sizeof curve, 0) >= 0 &&
+        BCryptImportKeyPair(algorithm, NULL, BCRYPT_ECCPUBLIC_BLOB, &key, release_key,
                             sizeof release_key, 0) >= 0) {
-        valid = BCryptVerifySignature(key, NULL, hash, sizeof hash, signature, 64, 0) >= 0;
+        valid = BCryptVerifySignature(key, NULL, hash, sizeof hash, signature, SIGNATURE_SIZE, 0) >= 0;
         BCryptDestroyKey(key);
     }
     BCryptCloseAlgorithmProvider(algorithm, 0);
@@ -164,14 +167,15 @@ static BOOL update(void) {
     HINTERNET server = WinHttpConnect(session, L"github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
     BOOL installed = FALSE;
     if (server) {
-        BYTE signature[64], manifest[128] = {0}, expected[32], actual[32];
+        BYTE signature[SIGNATURE_SIZE], manifest[128] = {0}, expected[32], actual[32];
         DWORD length = download(server, DOWNLOAD L"manifest.txt", manifest, sizeof manifest - 1);
-        if (length && download(server, DOWNLOAD L"manifest.sig", signature, sizeof signature) == 64 &&
+        if (length && download(server, DOWNLOAD L"manifest.sig", signature, sizeof signature) == sizeof signature &&
             verified(manifest, length, signature) && newer((char *)manifest, length, expected)) {
             BYTE *exe = malloc(MAX_EXE);
             if (exe) {
                 DWORD size = download(server, DOWNLOAD L"BloodNS.exe", exe, MAX_EXE);
-                if (size && digest(exe, size, actual) && !memcmp(expected, actual, sizeof actual))
+                if (size && digest(BCRYPT_SHA256_ALGORITHM, exe, size, actual, sizeof actual) &&
+                    !memcmp(expected, actual, sizeof actual))
                     installed = install(exe, size);
                 free(exe);
             }

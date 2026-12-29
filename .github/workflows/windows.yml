@@ -72,10 +72,10 @@ jobs:
           name: BloodNS-windows-x64
           path: dist
       - name: Sign the stable update manifest
-        shell: pwsh
+        shell: bash
         env:
           BLOODNS_SIGNING_KEY: ${{ secrets.BLOODNS_SIGNING_KEY }}
-        run: ./scripts/sign.ps1 -Version $env:GITHUB_REF_NAME.Substring(1)
+        run: bash scripts/sign.sh "${GITHUB_REF_NAME#v}"
       - name: Publish the executable and signed manifest
         env:
           GH_TOKEN: ${{ github.token }}

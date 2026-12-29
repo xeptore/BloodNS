@@ -16,9 +16,9 @@ if ($Version) {
         throw 'Supply the public owner/repository name.'
     }
     $publicKey = [Convert]::FromBase64String((Get-Content release-key.txt -Raw).Trim())
-    if ($publicKey.Length -ne 64) { throw 'Expected the 64-byte P-256 public key.' }
-    # BCRYPT_ECCPUBLIC_BLOB contains the ECDSA P-256 magic, coordinate size, X and Y.
-    $blob = @(69, 67, 83, 49, 32, 0, 0, 0) + $publicKey
+    if ($publicKey.Length -ne 128) { throw 'Expected the 128-byte brainpoolP512r1 public key.' }
+    # BCRYPT_ECDSA_PUBLIC_GENERIC_MAGIC (ECDP), coordinate size, X and Y.
+    $blob = @(69, 67, 68, 80, 64, 0, 0, 0) + $publicKey
     $packed = ([long]$parts[0] -shl 32) -bor ([long]$parts[1] -shl 16) -bor $parts[2]
     $header = @"
 #define BLOODNS_RELEASE 1

@@ -39,7 +39,7 @@ function signRelease(version) {
     const dist = join(root, 'dist');
     const exe = readFileSync(join(dist, 'BloodNS.exe'));
     if (!exe.length || exe.length > 64 * 1024 * 1024) throw new Error('Invalid executable size.');
-    const digest = createHash('sha256').update(exe).digest('hex');
+    const digest = createHash('sha512').update(exe).digest('hex');
     const manifest = Buffer.from(version + '\n' + digest + '\n', 'ascii');
     const key = createPrivateKey({
         key: Buffer.from(process.env.BLOODNS_SIGNING_KEY, 'base64'),

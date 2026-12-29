@@ -34,7 +34,7 @@ The script resolves the official UI dependency, runs checks and tests, builds `d
    Alternatively, paste the file contents into the `BLOODNS_SIGNING_KEY` environment secret in GitHub. Commit **only** `release-key.txt`, the public key. Existing installations trust this key, so replacing it requires distributing a new executable manually.
 
 3. Push a stable tag such as `v0.1.0` on a trusted commit. The workflow builds, signs and publishes `BloodNS.exe`, `manifest.txt` and `manifest.sig` to GitHub Releases. The repository name comes from the workflow.
-4. Download the executable from the release page. Keep it in a trusted local directory where the elevated app can replace it. On launch, the app checks the latest stable release. It verifies the manifest's ECDSA `brainpoolP512r1` signature with SHA-512 and checks the executable's SHA-256 digest. It installs only a newer version and restarts silently. It keeps the old executable as `BloodNS.exe.previous`. If the check fails, the installed app opens normally. The update signature is separate from Windows Authenticode signing.
+4. Download the executable from the release page. Keep it in a trusted local directory where the elevated app can replace it. On launch, the app checks the latest stable release. It verifies the manifest's ECDSA `brainpoolP512r1` signature with SHA-512 and checks the executable's SHA-512 digest. It installs only a newer version and restarts silently. It keeps the old executable as `BloodNS.exe.previous`. If the check fails, the installed app opens normally. The update signature is separate from Windows Authenticode signing.
 
 ## Windows verification
 

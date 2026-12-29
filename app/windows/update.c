@@ -13,6 +13,7 @@
 #ifdef BLOODNS_RELEASE
 #define MAX_EXE (64 * 1024 * 1024)
 #define SIGNATURE_SIZE 128
+#define DIGEST_SIZE 64
 #define DOWNLOAD L"/" BLOODNS_REPO L"/releases/latest/download/"
 
 static DWORD download(HINTERNET server, const wchar_t *path, BYTE *data, DWORD capacity) {
@@ -44,17 +45,17 @@ done:
     return used;
 }
 
-static BOOL digest(LPCWSTR algorithm, BYTE *bytes, DWORD size, BYTE *result, DWORD result_size) {
+static BOOL digest(BYTE *bytes, DWORD size, BYTE result[DIGEST_SIZE]) {
     BCRYPT_ALG_HANDLE sha;
-    if (BCryptOpenAlgorithmProvider(&sha, algorithm, NULL, 0) < 0) return FALSE;
-    NTSTATUS status = BCryptHash(sha, NULL, 0, bytes, size, result, result_size);
+    if (BCryptOpenAlgorithmProvider(&sha, BCRYPT_SHA512_ALGORITHM, NULL, 0) < 0) return FALSE;
+    NTSTATUS status = BCryptHash(sha, NULL, 0, bytes, size, result, DIGEST_SIZE);
     BCryptCloseAlgorithmProvider(sha, 0);
     return status >= 0;
 }
 
 static BOOL verified(BYTE *manifest, DWORD length, BYTE signature[SIGNATURE_SIZE]) {
-    BYTE hash[64];
-    if (!digest(BCRYPT_SHA512_ALGORITHM, manifest, length, hash, sizeof hash)) return FALSE;
+    BYTE hash[DIGEST_SIZE];
+    if (!digest(manifest, length, hash)) return FALSE;
     BCRYPT_ALG_HANDLE algorithm;
     if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_ECDSA_ALGORITHM, NULL, 0) < 0)
         return FALSE;
@@ -71,18 +72,18 @@ static BOOL verified(BYTE *manifest, DWORD length, BYTE signature[SIGNATURE_SIZE
     return valid;
 }
 
-// The signed bytes are exactly "major.minor.patch\n<lowercase SHA-256>\n".
-static BOOL newer(const char *manifest, DWORD length, BYTE expected[32]) {
+// The signed bytes are exactly "major.minor.patch\n<lowercase SHA-512>\n".
+static BOOL newer(const char *manifest, DWORD length, BYTE expected[DIGEST_SIZE]) {
     unsigned a, b, c;
     if (sscanf_s(manifest, "%5u.%5u.%5u", &a, &b, &c) != 3 ||
         a > 65535 || b > 65535 || c > 65535) return FALSE;
     char prefix[24];
     int n = snprintf(prefix, sizeof prefix, "%u.%u.%u\n", a, b, c);
-    if (n < 0 || length != (DWORD)n + 65 || memcmp(prefix, manifest, n) ||
+    if (n < 0 || length != (DWORD)n + 2 * DIGEST_SIZE + 1 || memcmp(prefix, manifest, n) ||
         manifest[length - 1] != '\n') return FALSE;
     uint64_t version = ((uint64_t)a << 32) | ((uint64_t)b << 16) | c;
     if (version <= BLOODNS_VERSION) return FALSE;
-    for (int i = 0; i < 64; i++) {
+    for (int i = 0; i < 2 * DIGEST_SIZE; i++) {
         char ch = manifest[n + i];
         unsigned value;
         if (ch >= '0' && ch <= '9') value = ch - '0';
@@ -167,15 +168,15 @@ static BOOL update(void) {
     HINTERNET server = WinHttpConnect(session, L"github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
     BOOL installed = FALSE;
     if (server) {
-        BYTE signature[SIGNATURE_SIZE], manifest[128] = {0}, expected[32], actual[32];
+        BYTE signature[SIGNATURE_SIZE], manifest[160] = {0};
+        BYTE expected[DIGEST_SIZE], actual[DIGEST_SIZE];
         DWORD length = download(server, DOWNLOAD L"manifest.txt", manifest, sizeof manifest - 1);
         if (length && download(server, DOWNLOAD L"manifest.sig", signature, sizeof signature) == sizeof signature &&
             verified(manifest, length, signature) && newer((char *)manifest, length, expected)) {
             BYTE *exe = malloc(MAX_EXE);
             if (exe) {
                 DWORD size = download(server, DOWNLOAD L"BloodNS.exe", exe, MAX_EXE);
-                if (size && digest(BCRYPT_SHA256_ALGORITHM, exe, size, actual, sizeof actual) &&
-                    !memcmp(expected, actual, sizeof actual))
+                if (size && digest(exe, size, actual) && !memcmp(expected, actual, sizeof actual))
                     installed = install(exe, size);
                 free(exe);
             }

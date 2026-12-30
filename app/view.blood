@@ -1,5 +1,20 @@
 namespace bloodns
 
+// Keep the existing select trigger in the layout. The menu floats over the controls below it.
+fn picker(mut v: ui.View<Msg>, key: str, placeholder: str, options: Vec<str>,
+          selected: Option<u64>, open: bool, move toggle: Msg, pick: u64 -> Msg) {
+    ui.kit.select(mut v, key, placeholder, options, selected, false, .Dark, move toggle, pick)
+    if !open { return }
+    let entries: Vec<ui.kit.MenuEntry> = []
+    for i in 0..options.len() {
+        entries.push(.Action { id: "$i", label: options[i].clone() })
+    }
+    let menu = ui.kit.MenuState { open: true }
+    let config = ui.kit.MenuConfig { width: 320.0, max_height: 200.0, dismiss_on_outside: true }
+    ui.kit.menu_with(mut v, "${key}-menu", menu, entries, .Dark, config, .CloseMenu,
+        { i => pick(i.to_u64()) })
+}
+
 fn adapter_picker(s: State, mut v: ui.View<Msg>) {
     let options: Vec<str> = ["Default interface", "All active adapters"]
     let selected: Option<u64> = .None
@@ -9,7 +24,7 @@ fn adapter_picker(s: State, mut v: ui.View<Msg>) {
         options.push(s.adapters[i].name.clone())
         if s.selection == s.adapters[i].id { selected = .Some(i + 2) }
     }
-    ui.kit.select(mut v, "adapter", "Select an adapter", options, selected, s.adapters_open, .Dark,
+    picker(mut v, "adapter", "Select an adapter", options, selected, s.adapters_open,
         .ToggleAdapters, { i => Msg.Adapter(i) })
 }
 
@@ -37,7 +52,7 @@ fn dashboard(s: State, mut v: ui.View<Msg>) {
     if has_preset {
         let names: Vec<str> = []
         for p in s.presets { names.push(p.name.clone()) }
-        ui.kit.select(mut v, "preset", "Select a preset", names, .Some(s.selected), s.presets_open, .Dark,
+        picker(mut v, "preset", "Select a preset", names, .Some(s.selected), s.presets_open,
             .TogglePresets, { i => Msg.Preset(i) })
         let preset = s.presets[s.selected]
         let preview = preset.primary.clone()
@@ -72,11 +87,11 @@ fn editor(s: State, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { bg: .Some(ui.Theme.dark().surface), radius: 6.0, pad: ui.Insets.xy(10.0, 5.0) })
     let spec = ui.FieldSpec { style: style }
     v.label("Name")
-    v.field("name", "Name", s.draft.name, spec, { move value => Msg.Name(move value) })
+    v.text_field("name", "Name", s.draft.name, spec, { move change => Msg.Name(move change) })
     v.label("Primary IPv4")
-    v.field("primary", "Primary IPv4", s.draft.primary, spec, { move value => Msg.Primary(move value) })
+    v.text_field("primary", "Primary IPv4", s.draft.primary, spec, { move change => Msg.Primary(move change) })
     v.label("Secondary IPv4 (optional)")
-    v.field("secondary", "Secondary IPv4", s.draft.secondary, spec, { move value => Msg.Secondary(move value) })
+    v.text_field("secondary", "Secondary IPv4", s.draft.secondary, spec, { move change => Msg.Secondary(move change) })
     v.space()
     v.row("controls", ui.Box { gap: 8.0 }) { mut v =>
         ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { kind: .Primary }, .Dark, .Save)

@@ -17,10 +17,16 @@ enum Panel { Main, Add, Edit, Delete, ConfirmAll }
 enum Action { Apply, Automatic, Restore }
 
 enum Msg {
-    ToggleAdapters, TogglePresets, Adapter(u64), Preset(u64), Refresh,
+    ToggleAdapters, TogglePresets, CloseMenu, Adapter(u64), Preset(u64), Refresh,
     Add, Edit, Delete, Cancel, Save, Remove,
-    Name(str), Primary(str), Secondary(str),
+    Name(ui.FieldChange), Primary(ui.FieldChange), Secondary(ui.FieldChange),
     Change(Action), Confirm, Flush, UpdateStatus
+}
+
+struct Draft {
+    name: ui.TextField = ui.TextField {}
+    primary: ui.TextField = ui.TextField {}
+    secondary: ui.TextField = ui.TextField {}
 }
 
 struct State {
@@ -30,7 +36,7 @@ struct State {
     selected: u64 = 0
     can_save: bool = false
     panel: Panel = .Main
-    draft: dns.Preset = dns.Preset { name: "", primary: "", secondary: "" }
+    draft: Draft = Draft {}
     pending: Action = .Apply
     adapters_open: bool = false
     presets_open: bool = false
@@ -72,15 +78,17 @@ fn save(mut s: State, remove: bool) needs { Windows } {
     if remove {
         items.remove(index) ?? return
     } else {
-        s.draft.name = s.draft.name.trim()
-        s.draft.primary = s.draft.primary.trim()
-        s.draft.secondary = s.draft.secondary.trim()
-        s.status = dns.problem(items, s.draft, index)
+        let preset = dns.Preset {
+            name: s.draft.name.value.trim()
+            primary: s.draft.primary.value.trim()
+            secondary: s.draft.secondary.value.trim()
+        }
+        s.status = dns.problem(items, preset, index)
         if !s.status.is_empty() { return }
         if s.panel == .Add {
-            items.push(s.draft.clone())
+            items.push(move preset)
         } else {
-            items.replace(index, s.draft.clone()) ?? return
+            items.replace(index, move preset) ?? return
         }
     }
     if Windows.save_presets(std.bytes.of_str(dns.encode(items))) != 0 {
@@ -156,6 +164,11 @@ fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Windows }
         }
         return
     }
+    if msg is .CloseMenu {
+        s.adapters_open = false
+        s.presets_open = false
+        return
+    }
     let was_adapters = s.adapters_open
     let was_presets = s.presets_open
     s.adapters_open = false
@@ -163,6 +176,7 @@ fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Windows }
     s.status = ""
     match move msg {
         .UpdateStatus => {}
+        .CloseMenu => {}
         .ToggleAdapters => {
             refresh(mut s)
             s.adapters_open = !was_adapters
@@ -174,18 +188,22 @@ fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Windows }
         .Preset(i) => s.selected = i
         .Refresh => refresh(mut s)
         .Add => {
-            s.draft = dns.Preset { name: "", primary: "", secondary: "" }
+            s.draft = Draft {}
             s.panel = .Add
         }
         .Edit => {
-            s.draft = s.presets[s.selected].clone()
+            let preset = s.presets[s.selected]
+            s.draft = Draft {}
+            s.draft.name.set(preset.name)
+            s.draft.primary.set(preset.primary)
+            s.draft.secondary.set(preset.secondary)
             s.panel = .Edit
         }
         .Delete => s.panel = .Delete
         .Cancel => s.panel = .Main
-        .Name(value) => s.draft.name = move value
-        .Primary(value) => s.draft.primary = move value
-        .Secondary(value) => s.draft.secondary = move value
+        .Name(change) => { let _ = s.draft.name.apply_change(change) }
+        .Primary(change) => { let _ = s.draft.primary.apply_change(change) }
+        .Secondary(change) => { let _ = s.draft.secondary.apply_change(change) }
         .Save => save(mut s, false)
         .Remove => save(mut s, true)
         .Flush => s.status = if Windows.flush() { "DNS cache flushed." } else { "Cache flush failed." }

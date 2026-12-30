@@ -1,21 +1,25 @@
 namespace bloodns
 
-// Keep the existing select trigger in the layout. The menu floats over the controls below it.
-fn picker(mut v: ui.View<Msg>, key: str, placeholder: str, options: Vec<str>,
+// Give the trigger and menu one column, even when the picker sits in a row.
+fn picker(mut v: ui.View<Msg>, key: str, width: f32, placeholder: str, options: Vec<str>,
           selected: Option<u64>, open: bool, move toggle: Msg, pick: u64 -> Msg) {
-    ui.kit.select(mut v, key, placeholder, options, selected, false, .Dark, move toggle, pick)
+    let column = v.open_col(key, ui.Box { w: .Fixed { pt: width } })
+    defer v.end(move column)
+    ui.kit.select(mut v, "trigger", placeholder, options, selected, false, .Dark, move toggle, pick)
     if !open { return }
     let entries: Vec<ui.kit.MenuEntry> = []
     for i in 0..options.len() {
         entries.push(.Action { id: "$i", label: options[i].clone() })
     }
     let menu = ui.kit.MenuState { open: true }
-    let config = ui.kit.MenuConfig { width: 320.0, max_height: 200.0, dismiss_on_outside: true }
-    ui.kit.menu_with(mut v, "${key}-menu", menu, entries, .Dark, config, .CloseMenu,
+    let config = ui.kit.MenuConfig {
+        width: width, max_height: 200.0, side: .Bottom, align: .Start, dismiss_on_outside: true
+    }
+    ui.kit.menu_with(mut v, "menu", menu, entries, .Dark, config, .CloseMenu,
         { i => pick(i.to_u64()) })
 }
 
-fn adapter_picker(s: State, mut v: ui.View<Msg>) {
+fn adapter_picker(s: State, mut v: ui.View<Msg>, width: f32) {
     let options: Vec<str> = ["Default interface", "All active adapters"]
     let selected: Option<u64> = .None
     if s.selection.is_empty() { selected = .Some(0) }
@@ -24,7 +28,7 @@ fn adapter_picker(s: State, mut v: ui.View<Msg>) {
         options.push(s.adapters[i].name.clone())
         if s.selection == s.adapters[i].id { selected = .Some(i + 2) }
     }
-    picker(mut v, "adapter", "Select an adapter", options, selected, s.adapters_open,
+    picker(mut v, "adapter", width, "Select an adapter", options, selected, s.adapters_open,
         .ToggleAdapters, { i => Msg.Adapter(i) })
 }
 
@@ -35,7 +39,7 @@ fn current_dns(s: State, targets: Vec<u64>) -> str {
     "${a.name}  ·  ${a.servers}"
 }
 
-fn dashboard(s: State, mut v: ui.View<Msg>) {
+fn dashboard(s: State, mut v: ui.View<Msg>, width: f32) {
     let targets = dns.targets(s.adapters, s.selection)
     let has_preset = s.selected < s.presets.len()
     let can_restore = !targets.is_empty()
@@ -43,16 +47,20 @@ fn dashboard(s: State, mut v: ui.View<Msg>) {
         if !s.adapters[i].saved { can_restore = false }
     }
     let muted = v.style(ui.Style { color: .Some(ui.Theme.dark().muted) })
-    v.row("network", ui.Box { gap: 8.0 }) { mut v =>
-        adapter_picker(s, mut v)
-        v.button("refresh", "Refresh", .Refresh)
+    let gap: f32 = 8.0
+    let refresh_width: f32 = 84.0
+    v.row("network", ui.Box { gap: gap }) { mut v =>
+        adapter_picker(s, mut v, std.f32.max(0.0, width - gap - refresh_width))
+        v.col("refresh-slot", ui.Box { w: .Fixed { pt: refresh_width } }) { mut v =>
+            ui.kit.button(mut v, "refresh", "Refresh", ui.kit.ButtonStyle { fill: true }, .Dark, .Refresh)
+        }
     }
     v.text("current", current_dns(s, targets), muted)
     v.label("DNS preset")
     if has_preset {
         let names: Vec<str> = []
         for p in s.presets { names.push(p.name.clone()) }
-        picker(mut v, "preset", "Select a preset", names, .Some(s.selected), s.presets_open,
+        picker(mut v, "preset", width, "Select a preset", names, .Some(s.selected), s.presets_open,
             .TogglePresets, { i => Msg.Preset(i) })
         let preset = s.presets[s.selected]
         let preview = preset.primary.clone()
@@ -124,7 +132,9 @@ fn confirm(s: State, mut v: ui.View<Msg>) {
 
 fn draw(s: State, mut v: ui.View<Msg>) {
     let theme = ui.Theme.dark()
-    let root = v.style(ui.Style { bg: .Some(theme.bg), pad: ui.Insets.all(20.0) })
+    let padding = ui.Insets.all(20.0)
+    let width = std.f32.max(0.0, v.width() - padding.left - padding.right)
+    let root = v.style(ui.Style { bg: .Some(theme.bg), pad: padding })
     let heading = v.style(ui.Style { font: ui.Font.sized(18.0, 0), color: .Some(theme.text) })
     v.col("root", ui.Box { h: .Fill, gap: 10.0, style: root }) { mut v =>
         let title = match s.panel {
@@ -136,7 +146,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         }
         v.text("title", title, heading)
         match s.panel {
-            .Main => dashboard(s, mut v)
+            .Main => dashboard(s, mut v, width)
             .Add => editor(s, mut v)
             .Edit => editor(s, mut v)
             .Delete => confirm(s, mut v)

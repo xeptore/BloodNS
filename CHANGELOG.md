@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Updated to Blood 0.0.28, which adds smoother mouse-wheel scrolling in the interface.
+
 ## v0.1.0
 
 First release for Windows 10 x64 (build 19041 or later) and Windows 11 x64. BloodNS requests administrator access at launch and manages IPv4 DNS.

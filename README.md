@@ -1,6 +1,6 @@
 # BloodNS
 
-BloodNS is a compact IPv4 DNS manager for Windows 10 x64 (build 19041 or later) and Windows 11 x64. The interface uses Blood 0.0.26 and its native `ui` package. Windows requests administrator access when the app starts.
+BloodNS is a compact IPv4 DNS manager for Windows 10 x64 (build 19041 or later) and Windows 11 x64. The interface uses Blood 0.0.27 and its native `ui` package. Windows requests administrator access when the app starts.
 
 ## Using BloodNS
 
@@ -13,7 +13,7 @@ BloodNS is a compact IPv4 DNS manager for Windows 10 x64 (build 19041 or later) 
 
 Push a branch, open a pull request, or run **Windows x64** manually in GitHub Actions. Download the **BloodNS-windows-x64** artifact from the run and extract `BloodNS.exe`. Test builds have automatic updates disabled.
 
-For a local build, install [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26), Visual Studio C++ Build Tools with a Windows SDK, LLVM Clang and lld-link. In an x64 Visual Studio developer shell with PowerShell 7.4 or later, run
+For a local build, install [Blood 0.0.27](https://github.com/anomalyco/blood/releases/tag/v0.0.27), Visual Studio C++ Build Tools with a Windows SDK, LLVM Clang and lld-link. In an x64 Visual Studio developer shell with PowerShell 7.4 or later, run
 
 ```powershell
 ./scripts/build.ps1

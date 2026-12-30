@@ -18,13 +18,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Blood 0.0.26
+      - name: Install Blood 0.0.27
         shell: pwsh
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'blood.zip'
           $root = Join-Path $env:RUNNER_TEMP 'blood'
-          Invoke-WebRequest 'https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-windows-x86_64.zip' -OutFile $zip
-          if ((Get-FileHash $zip).Hash -ne '99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb') {
+          Invoke-WebRequest 'https://github.com/anomalyco/blood/releases/download/v0.0.27/blood-0.0.27-windows-x86_64.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '38552892462cdf22eb3e1cf50a91ad9946105e298c2b87b2864ae0acc6eb0051') {
             throw 'Blood archive digest mismatch.'
           }
           Expand-Archive $zip $root

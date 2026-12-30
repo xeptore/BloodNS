@@ -1,0 +1,13 @@
+# Changelog
+
+## Unreleased
+
+## v0.1.0
+
+First release for Windows 10 x64 (build 19041 or later) and Windows 11 x64. BloodNS requests administrator access at launch and manages IPv4 DNS.
+
+- Switch DNS on the default network adapter, a specific adapter, or all active adapters.
+- Start with Cloudflare, Google Public DNS, Quad9, and OpenDNS. Add, edit, or delete any preset.
+- Restore each adapter’s previous DNS settings after a restart or switch back to automatic DNS (DHCP).
+- Flush the Windows DNS cache manually or automatically after a DNS change.
+- Download signed updates in the background. BloodNS verifies and installs them on the next launch. If an update fails, the main window shows a warning and the DNS controls stay available.

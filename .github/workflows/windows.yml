@@ -67,6 +67,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Check the changelog for this release
+        shell: bash
+        run: |
+          awk -v heading="## $GITHUB_REF_NAME" '
+            /^## / { in_section = ($0 == heading); if (in_section) matches++; next }
+            in_section && /[^[:space:]]/ { content = 1 }
+            END { exit !(matches == 1 && content) }
+          ' CHANGELOG.md || {
+            echo "::error::Expected one non-empty ## $GITHUB_REF_NAME section in CHANGELOG.md"
+            exit 1
+          }
       - uses: actions/download-artifact@v8
         with:
           name: BloodNS-windows-x64
@@ -80,5 +91,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --latest \
+          anchor="${GITHUB_REF_NAME//./}"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md#$anchor"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
+            --title "$GITHUB_REF_NAME" --notes "[View the changelog for $GITHUB_REF_NAME]($url)" \
             dist/BloodNS.exe dist/manifest.txt dist/manifest.sig

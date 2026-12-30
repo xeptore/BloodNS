@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.1.1
+
 - Fixed dropdown alignment. The adapter menu opens below its selector without moving nearby controls, and both menus match their selectors’ widths.
 - Updated to Blood 0.0.28, which adds smoother mouse-wheel scrolling in the interface.
 

@@ -128,5 +128,9 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             .ConfirmAll => confirm(s, mut v)
         }
         v.text("status", s.status, ui.StyleId.none())
+        if s.panel == .Main && !s.update_warning.is_empty() {
+            let warning = v.style(ui.Style { color: .Some(ui.Color.srgb(255, 191, 95, 1.0)) })
+            v.text("update-warning", s.update_warning, warning)
+        }
     }
 }

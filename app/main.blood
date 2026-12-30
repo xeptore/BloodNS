@@ -2,6 +2,7 @@ namespace bloodns
 
 extern service Windows {
     fn startup() -> i32 = "bloodns_startup"
+    fn update_status() -> i32 = "bloodns_update_status"
     fn read_presets(mut data: [u8]) -> i32 = "bloodns_read_presets"
     fn save_presets(data: [u8]) -> i32 = "bloodns_save_presets"
     fn adapters(mut data: [u8]) -> i32 = "bloodns_adapters"
@@ -19,7 +20,7 @@ enum Msg {
     ToggleAdapters, TogglePresets, Adapter(u64), Preset(u64), Refresh,
     Add, Edit, Delete, Cancel, Save, Remove,
     Name(str), Primary(str), Secondary(str),
-    Change(Action), Confirm, Flush
+    Change(Action), Confirm, Flush, UpdateStatus
 }
 
 struct State {
@@ -34,6 +35,7 @@ struct State {
     adapters_open: bool = false
     presets_open: bool = false
     status: str = ""
+    update_warning: str = ""
 }
 
 fn load_presets(mut s: State) needs { Windows } {
@@ -141,13 +143,26 @@ fn change(mut s: State, action: Action) needs { Windows } {
     refresh(mut s)
 }
 
-fn handle(mut s: State, move msg: Msg) needs { Windows } {
+fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Windows } {
+    // Timer messages must not close menus or clear the result of a DNS action.
+    if msg is .UpdateStatus {
+        let result = Windows.update_status()
+        if result == 1 { cmds.after(std.time.millis(250), .UpdateStatus) }
+        s.update_warning = match result {
+            2 => "Update check failed."
+            3 => "New version available. Download failed."
+            4 => "New version available. Installation failed."
+            _ => ""
+        }
+        return
+    }
     let was_adapters = s.adapters_open
     let was_presets = s.presets_open
     s.adapters_open = false
     s.presets_open = false
     s.status = ""
     match move msg {
+        .UpdateStatus => {}
         .ToggleAdapters => {
             refresh(mut s)
             s.adapters_open = !was_adapters
@@ -197,10 +212,20 @@ pub fn main() -> u8 {
             let state = State {}
             load_presets(mut state)
             refresh(mut state)
-            ui.run("BloodNS", 510.0, 416.0, move state, draw) { mut s, move msg, move cmds =>
-                handle(mut s, move msg)
+            let window = ui.Window.open(510.0, 444.0, "BloodNS", .Dark, .Standard {})
+            if !window.is_open() { return 2 }
+            defer window.close()
+            let scene = ui.Scene.new<Msg>(510.0, 444.0)
+            defer scene.close()
+            ui.dispatch_with(mut scene, mut state, .UpdateStatus, draw) { mut s, move msg, move cmds =>
+                handle(mut s, move msg, mut cmds)
                 move cmds
             }
+            window.run_with(mut scene, mut state, 16, draw) { mut s, move msg, move cmds =>
+                handle(mut s, move msg, mut cmds)
+                move cmds
+            }
+            0
         }
     }
 }

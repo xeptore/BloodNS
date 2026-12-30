@@ -34,7 +34,8 @@ The script resolves the official UI dependency, runs checks and tests, builds `d
    Alternatively, paste the file contents into the `BLOODNS_SIGNING_KEY` environment secret in GitHub. Commit **only** `release-key.txt`, the public key. Existing installations trust this key, so replacing it requires distributing a new executable manually.
 
 3. Push a stable tag such as `v0.1.0` on a trusted commit. The workflow builds, signs and publishes `BloodNS.exe`, `manifest.txt` and `manifest.sig` to GitHub Releases. The repository name comes from the workflow.
-4. Download the executable from the release page. Keep it in a trusted local directory where the elevated app can replace it. On launch, the app checks the latest stable release. It verifies the manifest's ECDSA `brainpoolP512r1` signature with SHA-512 and checks the executable's SHA-512 digest. It installs only a newer version and restarts silently. It keeps the old executable as `BloodNS.exe.previous`. If the check fails, the installed app opens normally. The update signature is separate from Windows Authenticode signing.
+4. Download the executable from the release page. Keep it in a trusted local directory where the elevated app can replace it. BloodNS checks for the latest stable release and downloads updates in the background. The window stays usable during the check. If a check, download, or installation fails, a warning appears below the DNS status.
+5. BloodNS verifies the manifest's ECDSA `brainpoolP512r1` signature with SHA-512 and checks the executable's SHA-512 digest. It saves verified newer releases in `BloodNS.exe.pending` and verifies them again on the next launch before installing silently. It keeps the old executable as `BloodNS.exe.previous`. The update signature is separate from Windows Authenticode signing.
 
 ## Windows verification
 
@@ -43,4 +44,5 @@ The script resolves the official UI dependency, runs checks and tests, builds `d
 3. Use **Automatic (DHCP)**, then **Restore previous**. Check that a manual flush reports success and that Windows clears cached records. Confirm that changing one adapter leaves the others alone.
 4. Add a single-address preset, edit it, and delete a built-in. Delete all presets and restart. Confirm the list stays empty and Apply is unavailable.
 5. With multiple connected adapters, check that **All active adapters** asks for confirmation. Try Cancel, then Confirm. Check each adapter and restore its previous settings.
-6. With two successive stable releases available, launch a copy of the older executable. Verify that it starts the newer version and keeps the previous file. Test offline startup and confirm that an invalid signature or digest prevents replacement.
+6. With two successive stable releases available, launch the older executable. Use the DNS controls while it downloads the newer version. Once `BloodNS.exe.pending` appears, close and reopen BloodNS. Confirm that the newer version starts and the previous executable is retained.
+7. Launch a stable build offline without a pending update. Confirm the window opens immediately and **Update check failed** appears without clearing DNS status. Interrupt a download or modify the pending file and check that BloodNS warns you and keeps the installed version.
